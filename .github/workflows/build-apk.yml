@@ -1,0 +1,63 @@
+name: Build Jarvis Android APK
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-apk:
+    name: Extract ZIP & Compile Debug APK
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Extract Project ZIP (if uploaded as ZIP)
+        run: |
+          if ls *.zip >/dev/null 2>&1; then
+            ZIP_FILE=$(ls -t *.zip | head -n 1)
+            echo "Found ZIP: $ZIP_FILE — extracting..."
+            rm -rf _extracted && mkdir -p _extracted
+            unzip -o "$ZIP_FILE" -d _extracted
+            if [ -f "_extracted/settings.gradle.kts" ]; then
+              cp -rf _extracted/* .
+            else
+              SUBDIR=$(find _extracted -maxdepth 2 -name "settings.gradle.kts" -exec dirname {} \; | head -n 1)
+              if [ -z "$SUBDIR" ]; then
+                echo "Error: settings.gradle.kts not found inside $ZIP_FILE"
+                exit 1
+              fi
+              cp -rf "$SUBDIR"/* .
+            fi
+            rm -rf _extracted
+          else
+            echo "No ZIP file found in root — building existing source files."
+          fi
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Setup Gradle 8.9
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+
+      - name: Build Debug APK
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+        run: gradle assembleDebug --no-daemon --stacktrace
+
+      - name: Upload APK Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: jarvis-debug-apk
+          path: app/build/outputs/apk/debug/app-debug.apk
+          retention-days: 30
